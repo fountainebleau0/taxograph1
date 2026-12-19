@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Журнал заявок · Тахгограф</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#182b40;font:16px/1.5 system-ui,sans-serif}
+header{background:#17344d;color:white;padding:25px max(5%,calc((100% - 1150px)/2))}
+header small{color:#b6d5e8;letter-spacing:.08em}h1,h2,p{margin:0}h1{font-size:clamp(24px,4vw,36px)}main{max-width:1250px;margin:auto;padding:28px 4%}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:14px;margin-bottom:24px}
+.card,section{background:white;border:1px solid #dce4ec;border-radius:14px;padding:20px}
+.card span,small{color:#52677b}.card strong{display:block;font-size:32px;color:#164e70}
+.toolbar,.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.toolbar{margin:16px 0}
+input,select,textarea,button{font:inherit;border:1px solid #b8c7d4;border-radius:8px;padding:9px 12px;color:inherit;background:white}
+button{cursor:pointer}button:hover{background:#e8f1f8}.primary{background:#12648a;color:white;border-color:#12648a}.primary:hover{background:#0d5070}
+.danger{color:#a12727}.table{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}th,td{padding:12px 9px;border-bottom:1px solid #e0e7ee}th{font-size:13px;color:#52677b}td:last-child{white-space:normal;min-width:145px}
+.tag{display:inline-block;padding:3px 9px;border-radius:20px;background:#e1edf9;color:#235785;font-size:13px}.work{background:#fff0ce;color:#79510b}.done{background:#d9f3e5;color:#19623b}
+dialog{border:1px solid #c5d3df;border-radius:16px;width:min(480px,94vw);color:inherit;padding:24px}dialog::backdrop{background:#10263c80}
+label{display:block;margin:10px 0}label input,label select,label textarea{display:block;width:100%;margin-top:4px}form .actions{margin-top:16px;justify-content:flex-end}
+#notice{margin:12px 0;color:#145879;min-height:24px}footer{margin-top:20px;color:#52677b;font-size:13px}
+</style>
+</head>
+<body>
+<header><small>ООО «Тахгограф» · Учебный журнал</small><h1>Заявки на обслуживание тахографов</h1></header>
+<main>
+<div class="cards" id="cards"></div>
+<section>
+<h2>Журнал заявок</h2>
+<div class="toolbar">
+<input id="search" placeholder="Клиент или госномер" aria-label="Поиск">
+<select id="filter" aria-label="Статус"><option value="">Все статусы</option><option>Новая</option><option>В работе</option><option>Выполнена</option></select>
+<button class="primary" id="add">+ Новая заявка</button>
+</div>
+<div class="table"><table><thead><tr><th>№</th><th>Дата</th><th>Клиент</th><th>Госномер</th><th>Услуга</th><th>Статус</th><th>Действия</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="toolbar"><button id="export">Скачать копию JSON</button><button id="import">Загрузить копию</button><input id="file" type="file" accept=".json,application/json" hidden></div>
+<div id="notice" role="status"></div>
+</section>
+<footer>Данные сохраняются в текущем браузере. Для переноса или резервного копирования скачайте копию JSON.</footer>
+</main>
+<dialog id="editor">
+<form id="form">
+<h2 id="heading">Новая заявка</h2>
+<label>Клиент<input id="client" required maxlength="150"></label>
+<label>Госномер<input id="plate" required maxlength="30"></label>
+<label>Дата обращения<input id="received" type="date" required></label>
+<label>Услуга<select id="service"><option>Установка</option><option>Обслуживание</option><option>Замена</option><option>Диагностика</option><option>Другое</option></select></label>
+<label>Статус<select id="status"><option>Новая</option><option>В работе</option><option>Выполнена</option></select></label>
+<label>Примечание<textarea id="notes" rows="3" maxlength="2000"></textarea></label>
+<div class="actions"><button type="button" id="cancel">Отмена</button><button class="primary" type="submit">Сохранить</button></div>
+</form>
+</dialog>
+<script>
+const $=id=>document.getElementById(id);
+const statuses=['Новая','В работе','Выполнена'];
+const services=['Установка','Обслуживание','Замена','Диагностика','Другое'];
+const key='tachograph-journal-v1';
+function today(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+function demo(){return [
+{id:1,client:'ООО «Демо Транс»',plate:'А123ВС36',service:'Обслуживание',status:'Новая',received:today(),notes:'Демонстрационная заявка'},
+{id:2,client:'ИП Иванов',plate:'К456МР36',service:'Установка',status:'В работе',received:today(),notes:''},
+{id:3,client:'ООО «Маршрут»',plate:'Е789ТК36',service:'Диагностика',status:'Выполнена',received:today(),notes:''}]}
+let records,editing=null;
+function notice(s){$('notice').textContent=s}
+try{const raw=localStorage.getItem(key);records=raw===null?demo():JSON.parse(raw);if(!Array.isArray(records))throw Error();}catch(e){records=demo();notice('Хранилище недоступно или повреждено. Используйте копию JSON.')}
+function save(){try{localStorage.setItem(key,JSON.stringify(records));return true}catch(e){notice('Браузер не разрешил сохранение. Скачайте копию JSON.');return false}}
+function element(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
+function render(){
+ const cards=$('cards');cards.replaceChildren();
+ for(const [name,n] of [['Всего заявок',records.length],...statuses.map(s=>[s,records.filter(r=>r.status===s).length])]){
+ const c=element('div',undefined,'card');c.append(element('span',name),element('strong',n));cards.append(c)}
+ const q=$('search').value.trim().toLocaleLowerCase('ru'),f=$('filter').value;
+ const list=records.filter(r=>(!f||r.status===f)&&(!q||(r.client+' '+r.plate).toLocaleLowerCase('ru').includes(q))).sort((a,b)=>b.received.localeCompare(a.received)||b.id-a.id);
+ const body=$('rows');body.replaceChildren();
+ for(const r of list){
+ const tr=element('tr');for(const v of [r.id,r.received.split('-').reverse().join('.'),r.client,r.plate,r.service])tr.append(element('td',v));
+ const st=element('td');st.append(element('span',r.status,'tag '+(r.status==='В работе'?'work':r.status==='Выполнена'?'done':'')));tr.append(st);
+ const td=element('td');const edit=element('button','Изменить');edit.onclick=()=>openEditor(r);const del=element('button','Удалить','danger');del.onclick=()=>{if(confirm('Удалить заявку №'+r.id+'?')){records=records.filter(x=>x.id!==r.id);render();if(save())notice('Заявка удалена.')}};td.append(edit,document.createTextNode(' '),del);tr.append(td);body.append(tr)
+ }
+ if(!list.length){const tr=element('tr');const td=element('td','Заявок не найдено.');td.colSpan=7;tr.append(td);body.append(tr)}
+}
+function openEditor(r){editing=r?r.id:null;$('heading').textContent=r?'Заявка №'+r.id:'Новая заявка';
+ for(const k of ['client','plate','received','service','status','notes'])$(k).value=r?r[k]:(k==='received'?today():k==='service'?services[0]:k==='status'?statuses[0]:'');
+ $('editor').showModal()
+}
+$('add').onclick=()=>openEditor(null);$('cancel').onclick=()=>$('editor').close();
+$('form').onsubmit=e=>{e.preventDefault();const r={};for(const k of ['client','plate','received','service','status','notes'])r[k]=$(k).value.trim();
+ if(!r.client||!r.plate){alert('Укажите клиента и госномер.');return}
+ if(editing===null){r.id=Math.max(0,...records.map(x=>x.id))+1;records.push(r)}else{r.id=editing;records=records.map(x=>x.id===editing?r:x)}
+ $('editor').close();render();if(save())notice('Заявка сохранена.')
+};
+$('search').oninput=render;$('filter').onchange=render;
+$('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(records,null,2)],{type:'application/json'}));const a=element('a');a.href=url;a.download='tachograph-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{
+ const data=JSON.parse(await file.text());const ids=new Set();
+ if(!Array.isArray(data)||!data.every(r=>{if(!r||!Number.isSafeInteger(r.id)||r.id<1||ids.has(r.id))return false;ids.add(r.id);return ['client','plate','received','service','status','notes'].every(k=>typeof r[k]==='string')&&r.client.trim()&&r.plate.trim()&&/^\d{4}-\d{2}-\d{2}$/.test(r.received)&&!Number.isNaN(Date.parse(r.received))&&services.includes(r.service)&&statuses.includes(r.status)}))throw Error();
+ if(confirm('Заменить текущий журнал данными из копии?')){records=data;render();if(save())notice('Копия загружена.')}
+ }catch(err){notice('Не удалось прочитать копию. Проверьте формат JSON.')}finally{e.target.value=''}};
+render();
+</script>
+</body>
+</html>
